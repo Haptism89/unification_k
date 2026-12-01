@@ -4,12 +4,29 @@ A Lean 4 formalization of the paper *Unification for modal logic K is undecidabl
 (`note_2026-12-01.pdf`, the version of 1 December 2026). It imports nothing but Mathlib, states the main theorem as the paper does, and uses only the
 axioms `propext`, `Classical.choice` and `Quot.sound`.
 
+The repository contains three Lean proofs, each importing only Mathlib (and, for the second and
+third, the definitions of the first):
+
+- `KUnif`: the proof of the note, from the word problem for finitely presented monoids. It proves
+  the main theorem with no hypothesis.
+- `KCounter`: a second proof, from reachability for two-counter machines, with formulas in one
+  variable (section *Second proof* below).
+- `KMargins`: a third proof, from the halting problem for two-counter machines, with formulas in
+  two variables (section *Third proof* below).
+
+The second and third proofs rely on an external theorem, the undecidability of two-counter
+machines (Minsky 1967), which is stated as an explicit hypothesis and not proved in Lean.
+Further consequences that follow immediately are collected, as proof candidates that are not
+formalized, in `docs/proof_candidates.md`.
+
 ## Use of AI
 
 This formalization is AI-driven. Like the proof in the note, it was produced by AI models (ChatGPT
 and Claude) in an intensive collaboration guided by the author, see the section *Use of AI* of the
 note. The extraction of this Mathlib-only version from an earlier formalization in a larger library,
-and its independent check, were done by the author together with Claude.
+and its independent check, were done by the author together with Claude. The second and third proofs were obtained
+by AI models in the same collaboration, as Lean code that had never been compiled; they were
+ported to Lean 4.36 with Mathlib, completed and checked by the author together with Claude.
 
 ## Building
 
@@ -20,8 +37,13 @@ To build and check, with `elan` installed:
 ```
 cd unification_lean
 lake exe cache get      # downloads the compiled Mathlib
-lake build
+lake build              # builds KUnif, KCounter and KMargins
 lake env lean Check.lean
+lake env lean CheckKCounter.lean
+lake env lean CheckKMargins.lean
+lake env lean --run scripts/ReplayKUnif.lean     # kernel replays, one for each proof
+lake env lean --run scripts/ReplayKCounter.lean
+lake env lean --run scripts/ReplayKMargins.lean
 ```
 
 `Check.lean` prints the definitions behind the statement, the main statements and their axioms,
@@ -184,3 +206,362 @@ checked 1355 declarations of the modules KUnif.*; declarations with other axioms
 
 The sources contain no `sorry`, `admit`, `native_decide`, `implemented_by`, `extern`, `unsafe`
 or `debug.proofAsSorry`.
+
+## Second proof: two-counter machines
+
+The library `KCounter` (folder `KCounter/`, root `KCounter.lean`, a second `[[lean_lib]]` in
+`lakefile.toml`) is a second, independent formalization: a reduction from reachability for
+two-counter machines to unification in `K`. It was downloaded as 15 modules for Lean 4.28 that
+had never been compiled (the download `unification_counter_machine.zip`), and has been
+ported to Lean 4.36.0 and Mathlib v4.36.0. It imports only Lean core, Mathlib, its own modules
+and, in `Bridge.lean`, `Computability.lean` and `External.lean`, modules of `KUnif`. No `KUnif`
+file and not `Check.lean` was changed.
+
+**This second proof relies on an external theorem, the undecidability of two-counter machines
+(Minsky 1967), which is stated in KCounter/External.lean as the hypothesis TwoCounterUndecidable
+and not proved in Lean.**
+
+### Building
+
+```
+lake build KCounter
+lake env lean CheckKCounter.lean         # statements, axioms, check of all KCounter.* declarations
+lake env lean --run scripts/ReplayKCounter.lean  # kernel replay
+```
+
+### What is proved
+
+Formulas are built from `bot`, `var n`, `neg`, `conj` and `dia` (`KCounter/ModalCore.lean`);
+`Valid.{u} f` says that `f` is true at every world of every model whose worlds form a type
+`W : Type u` (the empty type included), and `Unifiable.{u} f := ∃ s, Valid.{u} (subst s f)`.
+A program is a list of instructions with six kinds of branches (`Machine.Fires`), `Reach` is the
+reflexive transitive closure of a step. `Command` has `inc1`, `inc2`, `test1 positive zero`,
+`test2 positive zero` and `halt`, `SourceReach` is reachability for a list of commands and
+`compile` translates commands into branches. For an `Instance` `x` (a program and two
+configurations), `accepts x` is `Reach x.machine x.start x.target`, `reduceOne x` is
+`inputOne x.machine x.start x.target` and `reduceTwo x` is `inputTwo …`. `Bound d f` says that
+every occurrence of a variable in `f` lies under at most `d` diamonds.
+
+```lean
+-- KCounter/ReductionTheorem.lean
+theorem reduction_one (x : Instance) : accepts x ↔ Unifiable.{0} (reduceOne x)
+theorem reduction_two (x : Instance) : accepts x ↔ Unifiable.{0} (reduceTwo x)
+theorem reduction_bound_one (x : Instance) : Bound 8 (reduceOne x)
+theorem reduction_bound_two (x : Instance) : Bound 4 (reduceTwo x)
+theorem reduction_uses_one (x : Instance) : UsesOnly (fun n => n = 0) (reduceOne x)
+theorem reduction_uses_two (x : Instance) : UsesOnly (fun n => n ≤ 1) (reduceTwo x)
+theorem reduction_admissibility (x : Instance) :
+    AdmissibleToBottom (reduceOne x) ↔ ¬ accepts x
+
+-- KCounter/SourceMachine.lean
+theorem source_reduction_one (P : SourceProgram) (a b : Config) :
+    SourceReach P a b ↔ Unifiable.{0} (inputOne (compile P) a b)
+theorem source_reduction_two (P : SourceProgram) (a b : Config) :
+    SourceReach P a b ↔ Unifiable.{0} (inputTwo (compile P) a b)
+```
+
+The bridge (`KCounter/Bridge.lean`) translates formulas by `toKUnif` (`bot ↦ bot`,
+`var n ↦ var n`, `neg a ↦ imp a bot`, `conj ↦ and`, `dia ↦ KUnif.Formula.dia`) and proves:
+
+```lean
+theorem unifiable_iff_kunif (f : Formula) : Unifiable.{0} f ↔ KUnif.Unifiable (toKUnif f)
+theorem onlyP_inputOne (P : Program) (a b : Config) : KUnif.OnlyP (toKUnif (inputOne P a b))
+theorem reach_iff_kunif_one (P : Program) (a b : Config) :
+    Reach P a b ↔ KUnif.Unifiable (toKUnif (inputOne P a b))
+theorem reach_iff_kunif_two (P : Program) (a b : Config) :
+    Reach P a b ↔ KUnif.Unifiable (toKUnif (inputTwo P a b))
+theorem sourceReach_iff_kunif_one (P : SourceProgram) (a b : Config) :
+    SourceReach P a b ↔ KUnif.Unifiable (toKUnif (inputOne (compile P) a b))
+theorem sourceReach_iff_kunif_two (P : SourceProgram) (a b : Config) :
+    SourceReach P a b ↔ KUnif.Unifiable (toKUnif (inputTwo (compile P) a b))
+```
+
+For the direction from `KUnif` to `KCounter` the unifier is translated back by `ofKUnif`. The two
+notions of validity differ only in the empty frame (allowed in `KCounter.Valid`, excluded in
+`KUnif.K`), where every formula is true.
+
+The reduction is computable (`KCounter/Computability.lean`, with `Primcodable` structures on
+configurations as triples of numbers, on commands as a sum type, and on programs as lists of
+pairs):
+
+```lean
+theorem computable_gnum_inputOne_compile :
+    Computable fun x : SourceProgram × Config × Config =>
+      KUnif.gnum (toKUnif (inputOne (compile x.1) x.2.1 x.2.2))
+```
+
+The external theorem and the conditional main theorem (`KCounter/External.lean`):
+
+```lean
+def TwoCounterUndecidable : Prop :=
+  ¬ ComputablePred fun x : SourceProgram × Config × Config => SourceReach x.1 x.2.1 x.2.2
+
+theorem kUnification_undecidable_of_twoCounter (h : TwoCounterUndecidable) :
+    KUnif.MainTheorem
+```
+
+`TwoCounterUndecidable` is a definition, not an axiom. Its docstring gives the sources (M. L.
+Minsky, *Computation: Finite and Infinite Machines*, 1967, sections 11 and 14; A. Dudenhefner,
+FSCD 2022, Definition 2 and Theorem 6, mechanized in the Coq Library of Undecidability Proofs) and
+explains why the halting problem reduces to this form of reachability (empty both counters, then
+enter a fresh final state).
+
+### What is not proved
+
+The undecidability of reachability for two-counter machines is not proved in Lean: it is the
+hypothesis `TwoCounterUndecidable`. Without it, `KCounter` is a verified reduction only (with a
+verified computable reduction map); `KUnif.MainTheorem` follows from it by
+`kUnification_undecidable_of_twoCounter`. The first proof (`KUnif`) proves `KUnif.MainTheorem`
+without any hypothesis. As in the download, `reduction_to_derivability` takes the soundness and
+completeness of a proof system for `K` as a hypothesis, and `decider_pullback` is a statement
+about Boolean functions, not about computability.
+
+### Files
+
+| File | Lines | Content |
+|---|---:|---|
+| `KCounter/ModalCore.lean` | 256 | formulas, `Sat`, `Ground`, `subst`, `Valid`, `Unifiable`, `Bound`, locality |
+| `KCounter/Selector.lean` | 146 | quasi-kernel recursion on arbitrary relations |
+| `KCounter/GroundSelector.lean` | 291 | the selector as a ground formula |
+| `KCounter/Machine.lean` | 80 | `Action`, `Instr`, `Config`, `Program`, `Fires`, `Step`, `Reach` |
+| `KCounter/ModalLists.lean` | 163 | finite conjunctions, the agreement formula |
+| `KCounter/Codes.lean` | 184 | tags, numerals, observations |
+| `KCounter/Simulation.lean` | 196 | machine rules, one-step simulation |
+| `KCounter/ReductionInput.lean` | 189 | `inputOne`, `inputTwo`, substitution |
+| `KCounter/Occurrence.lean` | 201 | occurrence depth, guarded locality |
+| `KCounter/Compression.lean` | 297 | one-variable unifier |
+| `KCounter/Countermodel.lean` | 626 | countermodel, `Reach P a b ↔ Unifiable.{0} (inputOne P a b)` |
+| `KCounter/RankCompression.lean` | 315 | two-variable unifier |
+| `KCounter/ReductionTheorem.lean` | 139 | main statements |
+| `KCounter/Correspondence.lean` | 132 | finite-support substitutions, uniform countermodels |
+| `KCounter/SourceMachine.lean` | 149 | `Command`, `CommandFires`, `SourceReach`, `compile` |
+| `KCounter/Bridge.lean` | 171 | `toKUnif`, the bridge theorems |
+| `KCounter/Computability.lean` | 636 | the reduction map is primitive recursive |
+| `KCounter/External.lean` | 71 | `TwoCounterUndecidable`, the conditional main theorem |
+| `KCounter.lean` | 39 | imports all modules, marks the external theorem |
+| `CheckKCounter.lean` | 115 | statements and axioms |
+| `scripts/ReplayKCounter.lean` | 61 | kernel replay |
+
+### Changes with respect to the download
+
+No definition and no statement of a main result was changed: `Formula`, `Sat`, `Ground`,
+`subst`, `Valid`, `Unifiable`, `Action`, `Instr`, `Config`, `Program`, `Fires`, `Step`, `Reach`,
+`Command`, `CommandFires`, `SourceReach`, `compile`, `inputOne`, `inputTwo` (with all definitions
+they use) and `reduction_one`, `reduction_two`, `source_reduction_one`, `source_reduction_two`,
+`reduction_bound_one`, `reduction_bound_two`, `reduction_uses_one`, `reduction_uses_two`,
+`reduction_admissibility` have the text of the download. The changes are:
+
+1. Every file uses the module system (`module`, `public import`, `@[expose] public section`).
+   `import Lean` in `ModalCore.lean` became `public import Mathlib.Tactic.Common`, since
+   `by_contra` is not a tactic of Lean core.
+2. Repaired proofs: `Compression.entries_ground` (an argument left to unification is given),
+   `Countermodel.idx_lt` (`unfold idx; split` replaced by `change …; split_ifs`),
+   `Countermodel.obs_plain`, `obs_plus1`, `obs_plus2`, `obs_zero1`, `obs_zero2` (the two formulas
+   passed to `obs_exact` are given), `RankCompression.earlier_total` (hypotheses shadowed by
+   `rcases` renamed), `Correspondence.finitePatch_support` and `subst_patch` (the deprecated
+   `if_neg`, `if_pos` replaced by `ite_eq_right`, `ite_eq_left`).
+3. For the linters: `tac <;> rfl` became `tac` followed by `rfl` (eight times in
+   `ReductionInput.lean`, once in `Countermodel.lean`), and the declaration of `Command` is
+   preceded by `set_option linter.constructorNameAsVariable false in`, so that its fields keep
+   the names `positive` and `zero` of the download.
+4. New files: `Bridge.lean`, `Computability.lean`, `External.lean`, `CheckKCounter.lean`,
+   `scripts/ReplayKCounter.lean`.
+
+### Axioms
+
+`lake env lean CheckKCounter.lean`:
+
+```
+'KCounter.ReductionTheorem.reduction_one' depends on axioms: [propext, Classical.choice, Quot.sound]
+'KCounter.ReductionTheorem.reduction_two' depends on axioms: [propext, Classical.choice, Quot.sound]
+'KCounter.SourceMachine.source_reduction_one' depends on axioms: [propext, Classical.choice, Quot.sound]
+'KCounter.SourceMachine.source_reduction_two' depends on axioms: [propext, Classical.choice, Quot.sound]
+'KCounter.ReductionTheorem.reduction_bound_one' depends on axioms: [propext, Classical.choice, Quot.sound]
+'KCounter.ReductionTheorem.reduction_bound_two' depends on axioms: [propext, Classical.choice, Quot.sound]
+'KCounter.ReductionTheorem.reduction_uses_one' depends on axioms: [propext, Quot.sound]
+'KCounter.ReductionTheorem.reduction_uses_two' depends on axioms: [propext, Quot.sound]
+'KCounter.ReductionTheorem.reduction_admissibility' depends on axioms: [propext, Classical.choice, Quot.sound]
+'KCounter.Bridge.unifiable_iff_kunif' depends on axioms: [propext, Classical.choice, Quot.sound]
+'KCounter.Bridge.onlyP_inputOne' depends on axioms: [propext, Quot.sound]
+'KCounter.Bridge.reach_iff_kunif_one' depends on axioms: [propext, Classical.choice, Quot.sound]
+'KCounter.Bridge.reach_iff_kunif_two' depends on axioms: [propext, Classical.choice, Quot.sound]
+'KCounter.Bridge.sourceReach_iff_kunif_one' depends on axioms: [propext, Classical.choice, Quot.sound]
+'KCounter.Bridge.sourceReach_iff_kunif_two' depends on axioms: [propext, Classical.choice, Quot.sound]
+'KCounter.Computability.computable_gnum_inputOne_compile' depends on axioms: [propext, Classical.choice, Quot.sound]
+'KCounter.kUnification_undecidable_of_twoCounter' depends on axioms: [propext, Classical.choice, Quot.sound]
+checked 1112 declarations of the modules KCounter.*; declarations with other axioms: 0 []
+```
+
+`lake env lean --run scripts/ReplayKCounter.lean` replays in the kernel the 1540 constants of the modules
+`KCounter.*` (1112) and of the five `KUnif` modules they import (428), on top of an environment
+that contains only the Mathlib modules imported by these modules; all are accepted.
+
+The sources of `KCounter` contain no `sorry`, `admit`, `axiom` declaration, `native_decide`,
+`implemented_by`, `extern`, `unsafe` or `debug.*` option.
+
+## Third proof: two-counter machines, two variables
+
+The library `KMargins` (folder `KMargins/`, root `KMargins.lean`, a second `[[lean_lib]]` in
+`lakefile.toml`) is a third, independent
+formalization: a reduction of the halting problem for deterministic two-counter machines started
+at the counters `(0, 0)` to unification in `K` for formulas in two variables. It is the download
+`unification_jarebek_hostile_audit.zip` (written for Lean 4.19 and never compiled by its
+authors), with the namespace `KUnification` renamed to `KMargins`, compiled here with Lean 4.36.0
+and Mathlib v4.36.0, together with four new files: the bridge to `KUnif`, the coding of machines,
+the computability of the reduction, and the external theorem.
+
+### What is proved
+
+The download's language: `Formula I V` has the box indices `I` and the variables `V`;
+`Formula.Valid A` is truth at every world of every frame `W : Type` (the empty type included) under
+every valuation; `Formula.Unifiable A` is `∃ s : V → Formula I V, Valid (subst s A)`;
+`Mono = Formula Unit Bool`, with the two variables `p = atom false` and `z = atom true`.
+`Machine` is a deterministic two-counter machine (states `0, …, n`, a start and a halting state,
+instructions `inc1`, `inc2`, `dec1`, `dec2`, `jump`; a state without instruction jumps to the
+halting state), `M.Halts` says that the halting state occurs in the run from `(0, 0)`, and
+`reduction M : Mono` is the reduction instance. As printed by Lean (`CheckKMargins.lean`):
+
+```lean
+-- KMargins/Main.lean: the download's results, no hypotheses
+halts_iff_K_unifiable : ∀ (M : Machine), M.Halts ↔ Formula.Unifiable (reduction M)
+halts_iff_ground_unifier : ∀ (M : Machine),
+  M.Halts ↔ ∃ s, (∀ (b : Bool), Formula.Ground (s b)) ∧ (Formula.subst s (reduction M)).Valid
+@nonhalting_no_substitution : ∀ {V : Type} (M : Machine),
+  ¬M.Halts → ∀ (s : Bool → Formula Unit V), ¬(Formula.subst s (reduction M)).Valid
+@unifiable_alphabet_iff : ∀ {I V V' : Type} (A : Formula I V), A.Unifiable ↔ ∃ s, (Formula.subst s A).Valid
+passive_reduction : ∀ (M : Machine), PassiveAdmissible (reduction M) ↔ ¬M.Halts
+
+-- KMargins/Bridge.lean: translation `toKUnif : Mono → KUnif.Formula` (p ↦ var 0, z ↦ var 1)
+valid_iff_mem_K : ∀ (A : Mono), Formula.Valid A ↔ toKUnif A ∈ KUnif.K
+vars_toKUnif : ∀ (A : Mono), ∀ n ∈ (toKUnif A).vars, n ≤ 1
+unifiable_iff_kUnif_unifiable : ∀ (A : Mono), Formula.Unifiable A ↔ KUnif.Unifiable (toKUnif A)
+halts_iff_kUnif_unifiable : ∀ (M : Machine), M.Halts ↔ KUnif.Unifiable (toKUnif (reduction M))
+
+-- KMargins/Computability.lean
+computable_gnum_reduction : Computable fun M => KUnif.gnum (toKUnif (reduction M))
+
+-- KMargins/External.lean: conditional on the external theorem
+def KMargins.TwoCounterHaltingUndecidable : Prop :=
+¬ComputablePred fun M => M.Halts
+kUnification_undecidable_of_twoCounterHalting : TwoCounterHaltingUndecidable → KUnif.MainTheoremAllFormulas
+```
+
+The bridge handles the three differences between the languages: the download's substitutions
+take values in `Formula Unit Bool`, those of `KUnif` in formulas over `p₀, p₁, …` (the backward
+direction goes through `unifiable_alphabet_iff` with the alphabet `ℕ` and a translation
+`ofKUnif : KUnif.Formula → Formula Unit ℕ`); the download's validity allows the empty frame,
+`KUnif.K` requires a non-empty one (a formula is true at a world `x : W` only if `W` is non-empty);
+the download's formulas are indexed by the types `I = Unit` and `V = Bool`. `neg A` goes to
+`A → ⊥`.
+
+### The external theorem
+
+**`kUnification_undecidable_of_twoCounterHalting` depends on an external theorem.**
+`TwoCounterHaltingUndecidable` (`KMargins/External.lean:41`) is the undecidability of the halting
+problem for deterministic two-counter machines started at `(0, 0)`: M. L. Minsky, *Computation:
+Finite and Infinite Machines*, Prentice-Hall 1967, sections 11 and 14 (two-counter machines are
+universal, an input being produced by an initialization program); see also A. Dudenhefner,
+*Certified Decision Procedures for Two-Counter Machines*, FSCD 2022, LIPIcs 228, Definition 2 and
+Theorem 6, whose Coq Library of Undecidability Proofs mechanizes the classical result. It is not
+proved in Lean and it is not an `axiom`: it is a definition of a proposition, used only as the
+hypothesis of `kUnification_undecidable_of_twoCounterHalting`, so it does not show up in the
+axiom reports. Machines are coded by natural numbers through the bijection `machineEquiv` with the
+raw forms `(n, start, halt, codes)` in `ℕ × ℕ × ℕ × List (ℕ × ℕ × ℕ)` that satisfy the primitive
+recursive condition `RawMachine.Ok` (`KMargins/Coding.lean`). The unconditional undecidability of
+unification in `K` is `KUnif.mainTheoremAllFormulas` above; this route gives it again from
+Minsky's theorem.
+
+### Files
+
+| File | Lines | Content |
+|---|---:|---|
+| `KMargins/Syntax.lean` | 212 | formulas, substitution, groundness, truth (download) |
+| `KMargins/BoundedPaths.lean` | 163 | paths, maximal path lengths, parity (download) |
+| `KMargins/TwoBit.lean` | 130 | two-bit disagreement lemma (download) |
+| `KMargins/Machine.lean` | 228 | two-counter machines, runs, `Halts` (download) |
+| `KMargins/Modal.lean` | 268 | roles, sorts, numerical tests, return guard (download) |
+| `KMargins/Bits.lean` | 191 | modal definition of the two bits (download) |
+| `KMargins/ReductionSyntax.lean` | 66 | the input formula `input M` (download) |
+| `KMargins/Stages.lean` | 208 | stage partition, selectors, ground witnesses (download) |
+| `KMargins/Positive.lean` | 175 | `Valid`, `Unifiable`, halting machines give unifiers (download) |
+| `KMargins/Negative.lean` | 318 | countermodel for non-halting machines (download) |
+| `KMargins/Compiler.lean` | 263 | from four boxes to one box: `translate`, `compile` (download) |
+| `KMargins/Main.lean` | 140 | `reduction`, the main results (download) |
+| `KMargins/Bridge.lean` | 177 | `toKUnif`, the bridge to `KUnif` (new) |
+| `KMargins/Coding.lean` | 153 | `Primcodable Machine` (new) |
+| `KMargins/Computability.lean` | 221 | `M ↦ gnum (toKUnif (reduction M))` is primitive recursive (new) |
+| `KMargins/External.lean` | 63 | `TwoCounterHaltingUndecidable`, the conditional theorem (new) |
+| `KMargins.lean` | 40 | imports all modules; marks the external dependence |
+| `CheckKMargins.lean` | 98 | statements, axioms, check of all `KMargins.*` declarations |
+| `KMarginsChecks.lean` | 577 | the download's check files, ported (not part of the library) |
+| `scripts/ReplayKMargins.lean` | 65 | kernel replay of all `KMargins` constants |
+
+`KMargins` uses the Lean module system like `KUnif`; it imports only Lean core, Mathlib
+(`Mathlib.Computability.Primrec.List`), its own modules and `KUnif.Basic`, `KUnif.Numbering`. No
+`KUnif/*.lean` file and not `Check.lean` was changed.
+
+### Changes versus the download
+
+No definition was changed, and no statement of a main result (nor of any other theorem of the
+twelve modules). The complete list of changes:
+
+1. The namespace `KUnification` is renamed `KMargins`, the modules `KUnification.*` are
+   `KMargins.*`.
+2. Every file starts with `module`, its imports are `public import`, and its content is in
+   `@[expose] public section` (with this toolchain a non-module file that imports Mathlib gets a
+   warning). `Syntax.lean` no longer imports `Lean`, which it did not use.
+3. Proofs only: the deprecated lemma names `if_pos`, `if_neg`, `dif_pos` are replaced by
+   `ite_eq_left`, `ite_eq_right`, `dite_eq_left` (same statements; `Bits.lean`,
+   `ReductionSyntax.lean`, `Stages.lean`), and in `Modal.lean` the proof term of `ground_sort` is
+   `ground_uniformHeight Role.s n` instead of `ground_uniformHeight .s n`, whose `.s` Lean could
+   not resolve.
+
+Otherwise the twelve modules are the download's text. All the download's check files elaborate
+and are in `KMarginsChecks.lean` (`StatementChecks`, `DefinitionChecks`, `Alignment`,
+`HostileChecks`, `Audit`, `Smoke` with its two `#eval` lines, which print the sizes 7530 and
+11444 of `reduction immediateHalt` and `reduction loopMachine`); none was dropped. The download's
+interfaces `halts_iff_provable_instance`, `pullback_decider` and `undecidability_transfer` are kept
+as they are.
+
+### Checks and axioms
+
+```
+lake build
+lake env lean CheckKMargins.lean
+lake env lean KMarginsChecks.lean
+lake env lean --run scripts/ReplayKMargins.lean
+```
+
+The build has no errors and no warnings. Output of `CheckKMargins.lean`:
+
+```
+'KMargins.halts_iff_K_unifiable' depends on axioms: [propext, Classical.choice, Quot.sound]
+'KMargins.halts_iff_ground_unifier' depends on axioms: [propext, Classical.choice, Quot.sound]
+'KMargins.nonhalting_no_substitution' depends on axioms: [propext, Classical.choice, Quot.sound]
+'KMargins.unifiable_alphabet_iff' depends on axioms: [propext, Quot.sound]
+'KMargins.passive_reduction' depends on axioms: [propext, Classical.choice, Quot.sound]
+'KMargins.unifiable_iff_kUnif_unifiable' depends on axioms: [propext, Quot.sound]
+'KMargins.halts_iff_kUnif_unifiable' depends on axioms: [propext, Classical.choice, Quot.sound]
+'KMargins.computable_gnum_reduction' depends on axioms: [propext, Classical.choice, Quot.sound]
+'KMargins.kUnification_undecidable_of_twoCounterHalting' depends on axioms: [propext, Classical.choice, Quot.sound]
+checked 1021 declarations of the modules KMargins.*; declarations with other axioms: 0 []
+```
+
+Kernel replay (`scripts/ReplayKMargins.lean`, adapted from
+`scripts/ReplayKUnif.lean`): the 1021 constants of the modules `KMargins.*` (556
+theorems, all with their proofs, 412 definitions, no axiom) are re-checked by the kernel on top of
+an environment with only `Mathlib.Computability.Primrec.List`, `KUnif.Basic` and
+`KUnif.Numbering`:
+
+```
+modules in the KMargins environment: 2541; unexpected (not KMargins/KUnif/Mathlib/core/Lake/deps): #[]
+KMargins constants to replay: 1021
+theorems: 556, definitions: 412, axioms: 0, other (inductives, constructors, recursors, opaques, quotients): 53
+KMargins.halts_iff_K_unifiable in replayed env: true
+KMargins.halts_iff_kUnif_unifiable in replayed env: true
+KMargins.kUnification_undecidable_of_twoCounterHalting in replayed env: true
+replay finished
+```
+
+The `KMargins` sources contain no `sorry`, `admit`, `axiom`, `native_decide`, `implemented_by`,
+`extern`, `unsafe` or `debug.*` option.

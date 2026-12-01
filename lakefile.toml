@@ -1,6 +1,6 @@
 name = "KUnif"
 version = "0.1.0"
-defaultTargets = ["KUnif"]
+defaultTargets = ["KUnif", "KCounter", "KMargins"]
 
 [leanOptions]
 autoImplicit = false
@@ -14,3 +14,11 @@ rev = "v4.36.0"
 [[lean_lib]]
 name = "KUnif"
 roots = ["KUnif"]
+
+[[lean_lib]]
+name = "KCounter"
+roots = ["KCounter"]
+
+[[lean_lib]]
+name = "KMargins"
+roots = ["KMargins"]
