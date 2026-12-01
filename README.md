@@ -1,7 +1,7 @@
 # Unification for modal logic K is undecidable: standalone Lean formalization
 
 A Lean 4 formalization of the paper *Unification for modal logic K is undecidable*
-It imports nothing but Mathlib, states the main theorem as the paper does, and uses only the
+(`note_2026-12-01.pdf`, the version of 1 December 2026). It imports nothing but Mathlib, states the main theorem as the paper does, and uses only the
 axioms `propext`, `Classical.choice` and `Quot.sound`.
 
 - Toolchain: Lean 4.36.0, Mathlib v4.36.0 (`lean-toolchain`, `lake-manifest.json`).
