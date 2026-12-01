@@ -9,7 +9,7 @@ axioms `propext`, `Classical.choice` and `Quot.sound`.
 This formalization is AI-driven. Like the proof in the note, it was produced by AI models (ChatGPT
 and Claude) in an intensive collaboration guided by the author, see the section *Use of AI* of the
 note. The extraction of this Mathlib-only version from an earlier formalization in a larger library,
-and its independent check, were done by Claude.
+and its independent check, were done by the author together with Claude.
 
 ## Building
 
