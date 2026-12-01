@@ -4,8 +4,8 @@ A Lean 4 formalization of the paper *Unification for modal logic K is undecidabl
 (`note_2026-12-01.pdf`, the version of 1 December 2026). It imports nothing but Mathlib, states the main theorem as the paper does, and uses only the
 axioms `propext`, `Classical.choice` and `Quot.sound`.
 
-The repository contains three Lean proofs, each importing only Mathlib (and, for the second and
-third, the definitions of the first):
+The repository contains four Lean proofs, each importing only Mathlib (and, for the second, third
+and fourth, the definitions of the first):
 
 - `KUnif`: the proof of the note, from the word problem for finitely presented monoids. It proves
   the main theorem with no hypothesis.
@@ -13,9 +13,12 @@ third, the definitions of the first):
   variable (section *Second proof* below).
 - `KMargins`: a third proof, from the halting problem for two-counter machines, with formulas in
   two variables (section *Third proof* below).
+- `KDomino`: a fourth proof, from the domino problem (tilings by Wang-type tiles), with formulas in
+  one variable (section *Fourth proof* below).
 
 The second and third proofs rely on an external theorem, the undecidability of two-counter
-machines (Minsky 1967), which is stated as an explicit hypothesis and not proved in Lean.
+machines (Minsky 1967), and the fourth on the undecidability of the domino problem (Berger 1966).
+Each is stated as an explicit hypothesis and not proved in this repository.
 Further consequences that follow immediately are collected, as proof candidates that are not
 formalized, in `docs/proof_candidates.md`.
 
@@ -24,8 +27,8 @@ formalized, in `docs/proof_candidates.md`.
 This formalization is AI-driven. Like the proof in the note, it was produced by AI models (ChatGPT
 and Claude) in an intensive collaboration guided by the author, see the section *Use of AI* of the
 note. The extraction of this Mathlib-only version from an earlier formalization in a larger library,
-and its independent check, were done by the author together with Claude. The second and third proofs were obtained
-by AI models in the same collaboration. The models wrote their first Lean versions in an
+and its independent check, were done by the author together with Claude. The second, third and fourth proofs were
+obtained by AI models in the same collaboration. The models wrote their first Lean versions in an
 environment without Lean. The author together with Claude then compiled them with Lean 4.36 and
 Mathlib, repaired and completed them, and checked them with Lean: every file builds, only the
 standard axioms are used, and the kernel replay passes.
@@ -39,13 +42,15 @@ To build and check, with `elan` installed:
 ```
 cd unification_lean
 lake exe cache get      # downloads the compiled Mathlib
-lake build              # builds KUnif, KCounter and KMargins
+lake build              # builds KUnif, KCounter, KMargins and KDomino
 lake env lean Check.lean
 lake env lean CheckKCounter.lean
 lake env lean CheckKMargins.lean
+lake env lean CheckKDomino.lean
 lake env lean --run scripts/ReplayKUnif.lean     # kernel replays, one for each proof
 lake env lean --run scripts/ReplayKCounter.lean
 lake env lean --run scripts/ReplayKMargins.lean
+lake env lean --run scripts/ReplayKDomino.lean
 ```
 
 `Check.lean` prints the definitions behind the statement, the main statements and their axioms,
@@ -567,3 +572,223 @@ replay finished
 
 The `KMargins` sources contain no `sorry`, `admit`, `axiom`, `native_decide`, `implemented_by`,
 `extern`, `unsafe` or `debug.*` option.
+
+## Fourth proof: the domino problem
+
+The library `KDomino` (folder `KDomino/`, root `KDomino.lean`, a second `[[lean_lib]]` in
+`lakefile.toml`) is a fourth, independent formalization: a reduction of the domino problem
+(tilings of the quadrant `ℕ × ℕ`, no seed tile) to unification in `K` for formulas in the single
+variable `p₀`. Its first version, the download `unification_domino`, was written by AI models for
+Lean 4.36 and Mathlib v4.36 in an environment without Lean. We compiled it with Lean, repaired and
+checked it, with the namespace `KUnif.Domino` renamed to `KDomino`, on top of the unchanged
+modules of `KUnif`, together with one new file
+for the external theorem. The download already states everything with the definitions
+`KUnif.Formula`, `KUnif.K`, `KUnif.Unifiable`, `KUnif.OnlyP` and `KUnif.gnum`, so no bridge is
+needed.
+
+**This fourth proof relies on an external theorem, the undecidability of the domino problem
+(Berger 1966), which is stated in KDomino/External.lean as the hypothesis DominoUndecidable and
+not proved in this repository.**
+
+### Building
+
+```
+lake build KDomino
+lake env lean CheckKDomino.lean          # statements, axioms, check of all KDomino.* declarations
+lake env lean KDominoChecks.lean         # the download's Check.lean
+lake env lean KDominoSeeded.lean         # the download's SeededCorrespondence.lean
+lake env lean --run scripts/ReplayKDomino.lean   # kernel replay
+```
+
+### What is proved
+
+A tile set `D : Tileset n` has the tiles `Fin n` and two Boolean relations `D.horizontal` and
+`D.vertical`; `D.Tileable` says that some `f : ℕ → ℕ → Fin n` has
+`D.horizontal (f i j) (f (i + 1) j) = true` and `D.vertical (f i j) (f i (j + 1)) = true` for all
+`i`, `j`. The formula `psiRaw D` is `⊤` if `n = 0`, and otherwise
+`(gammaF (hubTag n) 3 p₀ ∧ B D p₀) → ⊥`. Here `hubTag n` and `tileTag n` are ground formulas that
+mark the hub worlds and the tile worlds, built from the formulas `β_j` of `KUnif/Defs.lean`;
+`gammaF` is the agreement formula of `KUnif/Defs.lean` (for `d = 3`, paths of length 1 to 8 that
+end at a hub world); with `[T]a = □(T → a)` and `⟨T⟩a = ◇(T ∧ a)` for `T = tileTag n`,
+`B D a = ⟨T⟩⊤ ∧ [T](L ∧ (⟨T⟩[T]a → [T]⟨T⟩a)) ∧ ([T]a → [T][T]a)`, where the ground formula
+`L = localF D` says that a tile world of phase `i` (one of three phases, coded by two bits) sees
+tile worlds of the phases `i + 1` and `i + 2`, and that a tile world with label `t` (a tile number
+coded in binary) sees only tile worlds of phase `i + 1` with a label allowed to the right of `t`
+or of phase `i + 2` with a label allowed above `t`. As printed by Lean (`CheckKDomino.lean`):
+
+```lean
+-- KDomino/Positive.lean: no hypotheses
+domino_reduction_one_variable : ∀ {n : ℕ} (D : Tileset n),
+  KUnif.OnlyP (psiRaw D) ∧ (¬D.Tileable ↔ KUnif.Unifiable (psiRaw D))
+
+-- KDomino/ComputabilityInterface.lean, KDomino/Compiler.lean: coding and computability
+@[reducible] def KDomino.TilesetCode : Type := ℕ × List (ℕ × ℕ) × List (ℕ × ℕ)
+def KDomino.decodeTileset : (c : TilesetCode) → Tileset c.1 :=
+fun c => { horizontal := fun t u => decide ((↑t, ↑u) ∈ c.2.1), vertical := fun t u => decide ((↑t, ↑u) ∈ c.2.2) }
+def KDomino.reductionCode : TilesetCode → ℕ := fun c => KUnif.gnum (psiRaw (decodeTileset c))
+code_domino : ∀ (c : TilesetCode), KUnif.code (psiRaw (decodeTileset c)) = cDomino c
+computable_reductionCode : Computable reductionCode
+
+-- KDomino/External.lean: conditional on the external theorem
+def KDomino.DominoUndecidable : Prop := ¬ComputablePred fun c => (decodeTileset c).Tileable
+main_of_dominoUndecidable : DominoUndecidable → KUnif.MainTheorem
+mainAllFormulas_of_dominoUndecidable : DominoUndecidable → KUnif.MainTheoremAllFormulas
+mainPromise_of_dominoUndecidable : DominoUndecidable → KUnif.MainTheoremPromise
+```
+
+The unifiers are arbitrary substitutions `ℕ → KUnif.Formula` (the proof constructs a ground one).
+If `D` tiles the quadrant, the tiling gives one model (the grid, a hub world seeing every grid
+point, a chain of marker worlds for the bits) in which every substitution instance of
+`psiRaw D` is false at the hub (`Negative.lean`, `Assembly.lean`). If `D` does not tile the
+quadrant, a canonical model of complete theories of ground formulas (`Canonical.lean`) and the
+construction of a tiling from three-phase graphs (`Geometry.lean`, `Extraction.lean`) give
+finitely many ground instances `B D θ₁, …, B D θₘ` that are not satisfiable together, and the
+compression lemma `KUnif.compression` turns them into a ground unifier (`Positive.lean`,
+`Assembly.lean`). The map `cDomino` computes the code of `psiRaw (decodeTileset c)` with lists
+and arithmetic only; `code_domino` is an equality of lists of numbers, and `cDomino` is primitive
+recursive. `CheckKDomino.lean` also checks, by `example`s, that these statements are about the
+definitions of `KUnif/Statement.lean`.
+
+### The external theorem
+
+**`main_of_dominoUndecidable`, `mainAllFormulas_of_dominoUndecidable` and
+`mainPromise_of_dominoUndecidable` depend on an external theorem.** `DominoUndecidable`
+(`KDomino/External.lean:49`) is the undecidability of the domino problem: R. Berger, *The
+undecidability of the domino problem*, Memoirs of the AMS 66, 1966; R. M. Robinson,
+*Undecidability and nonperiodicity for tilings of the plane*, Inventiones Mathematicae 12, 1971.
+It is formalized in Lean in the project LeanWang (https://github.com/edemaine/lean-wang, Lean
+4.35, Mathlib v4.35), which is not imported here. LeanWang proves `¬ ComputablePred TilesPlane`
+for lists of Wang tiles; the download's `WangBridge.lean` codes a list of Wang tiles as a
+`TilesetCode` by a computable map and proves that the list tiles the plane iff its code tiles the
+quadrant (one direction by restriction, the other by LeanWang's finite-square compactness
+theorem), so LeanWang's theorem gives `DominoUndecidable`. `WangBridge.lean` imports LeanWang and
+cannot be built here: an unchanged copy is kept, not built, in `optional/WangBridge.lean`.
+
+`DominoUndecidable` is not proved in this repository and it is not an `axiom`: it is a definition
+of a proposition, used only as the hypothesis of the three theorems, so it does not show up in the
+axiom reports. Their proofs use `nonTileable_undecidable` (the complement of the domino problem
+is undecidable too), the many-one reduction `nonTileable_iff_reductionCode` (from
+`domino_reduction_one_variable` and `KUnif.gnum_injective`) and `computable_reductionCode`. The
+unconditional undecidability of unification in `K` is `KUnif.mainTheorem` (with
+`KUnif.mainTheoremAllFormulas`, `KUnif.mainTheoremPromise`); this route gives it again from
+Berger's theorem.
+
+### Files
+
+| File | Lines | Content |
+|---|---:|---|
+| `KDomino/Defs.lean` | 128 | `Tileset`, `Tileable`, the formulas, `psiRaw` (download) |
+| `KDomino/Geometry.lean` | 134 | three-phase graphs, a tiling from a phase graph (download) |
+| `KDomino/Semantics.lean` | 233 | ground tags, guarded boxes and diamonds, depth of `B` (download) |
+| `KDomino/Markers.lean` | 136 | the chain of marker worlds (download) |
+| `KDomino/Extraction.lean` | 191 | truth of `localF`, a tiling from ground tests (download) |
+| `KDomino/Labels.lean` | 129 | binary labels of the tiles (download) |
+| `KDomino/Canonical.lean` | 482 | complete ground theories, canonical model, truth lemma (download) |
+| `KDomino/Assembly.lean` | 143 | `psiRaw` has one variable, the two directions assembled (download) |
+| `KDomino/Negative.lean` | 291 | the model of a tiling refutes every instance (download) |
+| `KDomino/Positive.lean` | 110 | finite obstruction, `domino_reduction_one_variable` (download) |
+| `KDomino/ComputabilityInterface.lean` | 73 | `TilesetCode`, `decodeTileset`, `reductionCode` (download) |
+| `KDomino/Compiler.lean` | 383 | `cDomino`, `code_domino`, `computable_reductionCode` (download) |
+| `KDomino/External.lean` | 110 | `DominoUndecidable`, the conditional theorems (new) |
+| `KDomino.lean` | 42 | imports all modules; marks the external dependence |
+| `CheckKDomino.lean` | 119 | statements, axioms, check of all `KDomino.*` declarations |
+| `KDominoChecks.lean` | 95 | the download's `Check.lean`, ported (not part of the library) |
+| `KDominoSeeded.lean` | 30 | the download's `SeededCorrespondence.lean`, ported (not part of the library) |
+| `scripts/ReplayKDomino.lean` | 82 | kernel replay of all `KDomino` constants |
+| `optional/WangBridge.lean` | 190 | the download's bridge to LeanWang, unchanged, not built |
+
+`KDomino` uses the Lean module system like `KUnif`; it imports only Lean core, Mathlib
+(`Mathlib.Tactic.FinCases`, `Mathlib.Data.Nat.Bitwise`, `Mathlib.Computability.Primrec.List`,
+`Mathlib.Data.Nat.Find`), its own modules and `KUnif.Semantics`, `KUnif.Computability`,
+`KUnif.Compression`. No `KUnif/*.lean` file, not `KUnif.lean` and not `Check.lean` was changed.
+The download's own copies of the `KUnif` modules are not used: they differ from ours only by
+deleted declarations and by the imports `Mathlib.Tactic` and `Mathlib.Computability.Primrec.List`,
+and the `KDomino` modules need no definition that exists only in them.
+
+### Changes versus the download
+
+No definition was changed, and no statement of a main result (nor of any other theorem of the
+twelve modules). The complete list of changes:
+
+1. The namespace `KUnif.Domino` is renamed `KDomino`, the modules `KUnif.Domino.*` are
+   `KDomino.*`; `open Formula` became `open KUnif KUnif.Formula` (in `Compiler.lean`,
+   `open KUnif KUnif.Formula KUnif.Code`).
+2. Repaired proofs: `Markers.main_not_beta` (the implicit `m` is given, so that `omega` sees
+   the bound), `Labels.bitNumber_lt` (the zero case `by decide`, which fails on a goal with a free
+   variable, became `by simp [bitNumber]`), `Canonical.mem_and` (the formula `and a b` is given
+   where `_` was left to unification), `Compiler.code_phaseF` (`split <;> try split <;> simp …`
+   left the first case open; the two cases are now separate), `Compiler.code_allowedD`
+   (`simp [… code]` was ambiguous, since `code` also names a function of Lean's documentation
+   system; now `KUnif.code`).
+3. Deprecations and linters: `if_pos`, `if_neg`, `dif_pos` are replaced by `ite_eq_left`,
+   `ite_eq_right`, `dite_eq_left` (same statements; `Canonical.lean`, `Assembly.lean`,
+   `Negative.lean`, `Compiler.lean`), `push_neg` by `push Not` (twice in `Canonical.lean`),
+   `try rfl` by `rfl` (three times in `Compiler.lean`); unused simp arguments are removed
+   (`Labels.bitNumber_testBit`, where `cases hb : b k` became `cases b k`, and
+   `Negative.c_tile`, whose unused `have h₂` is removed), as is an unreachable `<;> decide` in
+   `Negative.grid_phase_true`; the unused binder `a` in `Compiler.prTestBit` became `_`.
+4. `WangBridge.lean` is not in the library (it imports LeanWang). Its endpoints
+   `main_via_domino`, `main_all_via_domino`, `main_promise_via_domino` correspond to the three
+   conditional theorems of `External.lean`, its `quadrant_domino_hardness` to
+   `nonTileable_undecidable`; its `fixedHalting_manyOneReducible_unification` (a many-one
+   reduction from the halting problem, through LeanWang's reduction) has no counterpart here.
+5. The check files: `KDominoChecks.lean` is the download's `Check.lean` with the import
+   `KDomino`, `open … KDomino`, `#print KUnif.code` instead of `#print code` (which also prints the
+   function of Lean's documentation system) and the axiom audit run over the modules `KUnif.*` and
+   `KDomino.*`; `KDominoSeeded.lean` is `SeededCorrespondence.lean` with the import `KDomino`,
+   `open KUnif KDomino`, and without the options `maxRecDepth 100000` and `maxHeartbeats 0`, which
+   are not needed. Both elaborate; nothing was dropped. The six seeded fixtures pass (alphabets of
+   0, 1, 2, 3, 5 and 7 tiles, codes of 1, 4650, 7829, 13774, 29685 and 38199 symbols).
+6. New files: `External.lean`, `KDomino.lean`, `CheckKDomino.lean`,
+   `scripts/ReplayKDomino.lean`.
+
+Otherwise the twelve modules are the download's text, including docstrings that still describe
+the proofs as not yet compiled. The download's Markdown, text, JSON, shell and Python files are
+not copied.
+
+### Checks and axioms
+
+The build has no errors and no warnings. Output of `CheckKDomino.lean`:
+
+```
+'KDomino.domino_reduction_one_variable' depends on axioms: [propext, Classical.choice, Quot.sound]
+'KDomino.not_tileable_iff_unifiable' depends on axioms: [propext, Classical.choice, Quot.sound]
+'KDomino.onlyP_psiRaw' depends on axioms: [propext, Quot.sound]
+'KDomino.code_domino' depends on axioms: [propext, Quot.sound]
+'KDomino.computable_reductionCode' depends on axioms: [propext, Classical.choice, Quot.sound]
+'KDomino.nonTileable_undecidable' depends on axioms: [propext, Classical.choice, Quot.sound]
+'KDomino.main_of_dominoUndecidable' depends on axioms: [propext, Classical.choice, Quot.sound]
+'KDomino.mainAllFormulas_of_dominoUndecidable' depends on axioms: [propext, Classical.choice, Quot.sound]
+'KDomino.mainPromise_of_dominoUndecidable' depends on axioms: [propext, Classical.choice, Quot.sound]
+checked 563 declarations of the modules KDomino.*; declarations with other axioms: 0 []
+```
+
+`KDominoChecks.lean` ends with `Checked 1353 local declarations: standard axioms only.` (the
+modules `KUnif.*` and `KDomino.*` of its environment).
+
+Kernel replay (`scripts/ReplayKDomino.lean`, adapted from `scripts/ReplayKUnif.lean`): the 1353
+constants of the modules `KDomino.*` (563: 366 theorems, all with their proofs, 185 definitions)
+and of the ten `KUnif` modules they import (790) are re-checked by the kernel on top of an
+environment with only the Mathlib modules these modules import:
+
+```
+modules in the KDomino environment: 2547; unexpected (not KDomino/KUnif/Mathlib/core/Lake/deps): #[]
+KUnif modules imported by KDomino: #[KUnif.Statement, KUnif.Basic, KUnif.Presentation, KUnif.Defs, KUnif.Semantics, KUnif.Computability, KUnif.Locality, KUnif.QuasiKernel, KUnif.Equations, KUnif.Compression]
+constants to replay: 1353 (KDomino: 563, of which 366 theorems and 185 definitions; KUnif: 790)
+theorems: 888, definitions: 444, axioms: 0, other (inductives, constructors, recursors, opaques, quotients): 21
+KDomino/KUnif modules in the base environment: 0
+KDomino.domino_reduction_one_variable present in base env before replay: false
+KDomino.computable_reductionCode present in base env before replay: false
+KDomino.main_of_dominoUndecidable present in base env before replay: false
+KDomino.mainAllFormulas_of_dominoUndecidable present in base env before replay: false
+KDomino.mainPromise_of_dominoUndecidable present in base env before replay: false
+KDomino.domino_reduction_one_variable in replayed env: true
+KDomino.computable_reductionCode in replayed env: true
+KDomino.main_of_dominoUndecidable in replayed env: true
+KDomino.mainAllFormulas_of_dominoUndecidable in replayed env: true
+KDomino.mainPromise_of_dominoUndecidable in replayed env: true
+replay finished
+```
+
+The sources of `KDomino` contain no `sorry`, `admit`, `axiom` declaration, `native_decide`,
+`implemented_by`, `extern`, `unsafe`, `set_option` or `debug.*` option.
