@@ -25,8 +25,10 @@ This formalization is AI-driven. Like the proof in the note, it was produced by 
 and Claude) in an intensive collaboration guided by the author, see the section *Use of AI* of the
 note. The extraction of this Mathlib-only version from an earlier formalization in a larger library,
 and its independent check, were done by the author together with Claude. The second and third proofs were obtained
-by AI models in the same collaboration, as Lean code that had never been compiled; they were
-ported to Lean 4.36 with Mathlib, completed and checked by the author together with Claude.
+by AI models in the same collaboration. The models wrote their first Lean versions in an
+environment without Lean. The author together with Claude then compiled them with Lean 4.36 and
+Mathlib, repaired and completed them, and checked them with Lean: every file builds, only the
+standard axioms are used, and the kernel replay passes.
 
 ## Building
 
@@ -211,9 +213,9 @@ or `debug.proofAsSorry`.
 
 The library `KCounter` (folder `KCounter/`, root `KCounter.lean`, a second `[[lean_lib]]` in
 `lakefile.toml`) is a second, independent formalization: a reduction from reachability for
-two-counter machines to unification in `K`. It was downloaded as 15 modules for Lean 4.28 that
-had never been compiled (the download `unification_counter_machine.zip`), and has been
-ported to Lean 4.36.0 and Mathlib v4.36.0. It imports only Lean core, Mathlib, its own modules
+two-counter machines to unification in `K`. Its first version, 15 modules for Lean 4.28
+(the download `unification_counter_machine.zip`), was written by AI models in an environment
+without Lean. We compiled it with Lean 4.36.0 and Mathlib v4.36.0, repaired it and checked it. It imports only Lean core, Mathlib, its own modules
 and, in `Bridge.lean`, `Computability.lean` and `External.lean`, modules of `KUnif`. No `KUnif`
 file and not `Check.lean` was changed.
 
@@ -405,9 +407,9 @@ The library `KMargins` (folder `KMargins/`, root `KMargins.lean`, a second `[[le
 `lakefile.toml`) is a third, independent
 formalization: a reduction of the halting problem for deterministic two-counter machines started
 at the counters `(0, 0)` to unification in `K` for formulas in two variables. It is the download
-`unification_jarebek_hostile_audit.zip` (written for Lean 4.19 and never compiled by its
-authors), with the namespace `KUnification` renamed to `KMargins`, compiled here with Lean 4.36.0
-and Mathlib v4.36.0, together with four new files: the bridge to `KUnif`, the coding of machines,
+`unification_jarebek_hostile_audit.zip` (written for Lean 4.19 by AI models in an environment
+without Lean), with the namespace `KUnification` renamed to `KMargins`, compiled and checked here
+with Lean 4.36.0 and Mathlib v4.36.0, together with four new files: the bridge to `KUnif`, the coding of machines,
 the computability of the reduction, and the external theorem.
 
 ### What is proved
